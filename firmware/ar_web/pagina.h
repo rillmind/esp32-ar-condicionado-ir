@@ -1,0 +1,194 @@
+#pragma once
+// Pagina servida em "/". Tudo embutido: o celular na rede do ESP fica sem internet.
+
+const char PAGE[] PROGMEM = R"HTML(<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ar-condicionado</title>
+<style>
+:root {
+  --bg: #f3f5f8; --card: #ffffff; --text: #17202a; --muted: #5f6b7a;
+  --line: #d9dee5; --accent: #1769e0; --on: #12805c; --off: #8a94a3; --error: #c0392b;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #11151b; --card: #1b212a; --text: #e8edf3; --muted: #9aa6b5;
+    --line: #2c3541; --accent: #5b9bff; --on: #2fbf8a; --off: #5d6876; --error: #ff7b6b;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg); color: var(--text);
+  font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+main { max-width: 440px; margin: 0 auto; padding: 20px 16px 40px; }
+h1 { font-size: 1.25rem; margin: 0 0 16px; }
+.card {
+  background: var(--card); border: 1px solid var(--line); border-radius: 16px;
+  padding: 20px; margin-bottom: 16px;
+}
+.power {
+  display: block; width: 100%; padding: 18px; border: 0; border-radius: 12px;
+  font-size: 1.2rem; font-weight: 600; color: #fff; background: var(--off); cursor: pointer;
+}
+.power.on { background: var(--on); }
+.temp { display: flex; align-items: center; justify-content: space-between; margin-top: 20px; }
+.temp button {
+  width: 64px; height: 64px; border-radius: 50%; border: 1px solid var(--line);
+  background: var(--bg); color: var(--text); font-size: 2rem; cursor: pointer;
+}
+.value { font-size: 3.2rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.value small { font-size: 1.4rem; color: var(--muted); }
+.status { margin-top: 14px; color: var(--muted); font-size: .9rem; text-align: center; min-height: 1.3em; }
+.status.error { color: var(--error); }
+details summary { cursor: pointer; font-weight: 600; }
+label { display: block; margin: 14px 0 4px; font-size: .9rem; color: var(--muted); }
+select, input {
+  width: 100%; padding: 10px; border-radius: 8px; border: 1px solid var(--line);
+  background: var(--bg); color: var(--text); font-size: 1rem;
+}
+.save {
+  margin-top: 12px; padding: 10px 16px; border: 0; border-radius: 8px;
+  background: var(--accent); color: #fff; font-size: 1rem; cursor: pointer;
+}
+.info { font-size: .85rem; color: var(--muted); margin-top: 8px; word-break: break-word; }
+button:disabled { opacity: .6; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Ar-condicionado</h1>
+
+  <section class="card">
+    <button id="power" class="power">…</button>
+    <div class="temp">
+      <button id="down" aria-label="Diminuir temperatura">−</button>
+      <div class="value"><span id="temp">--</span><small> °C</small></div>
+      <button id="up" aria-label="Aumentar temperatura">+</button>
+    </div>
+    <div id="status" class="status"></div>
+  </section>
+
+  <section class="card">
+    <details>
+      <summary>Configurações</summary>
+
+      <label for="protocol">Protocolo do ar</label>
+      <select id="protocol"></select>
+      <div class="info">Se o ar não responder, troque o protocolo e tente ligar de novo.</div>
+
+      <label for="pin">Pino do LED IR</label>
+      <select id="pin"></select>
+      <div id="pinInfo" class="info"></div>
+      <button id="saveConfig" class="save">Salvar</button>
+
+      <label for="ssid">Wi-Fi de casa (opcional)</label>
+      <input id="ssid" placeholder="Nome da rede" autocomplete="off">
+      <input id="password" type="password" placeholder="Senha" style="margin-top:8px">
+      <button id="saveWifi" class="save">Conectar</button>
+      <div id="wifiInfo" class="info"></div>
+    </details>
+  </section>
+</main>
+
+<script>
+const PINS = [4, 5, 13, 14, 16, 17, 18, 19, 21, 22, 23, 25, 26, 27, 32, 33];
+let state = null;
+let editing = false;
+const $ = (id) => document.getElementById(id);
+for (const id of ["protocol", "pin"]) {
+  document.getElementById(id).addEventListener("change", () => { editing = true; });
+}
+
+function showStatus(text, isError) {
+  $("status").textContent = text;
+  $("status").className = "status" + (isError ? " error" : "");
+}
+
+async function api(path, data) {
+  const options = data ? { method: "POST", body: new URLSearchParams(data) } : {};
+  const response = await fetch(path, options);
+  const body = await response.json();
+  if (!response.ok) throw new Error(body.error || "erro " + response.status);
+  return body;
+}
+
+function render(s) {
+  state = s;
+  $("power").textContent = s.power ? "Ligado — toque para desligar" : "Desligado — toque para ligar";
+  $("power").classList.toggle("on", s.power);
+  $("temp").textContent = s.temperature;
+  $("down").disabled = s.temperature <= s.minTemp;
+  $("up").disabled = s.temperature >= s.maxTemp;
+  if (!editing) {  // nao sobrescreve o que a pessoa esta escolhendo
+    $("protocol").value = s.protocol;
+    $("pin").value = s.irPinSetting;
+  }
+  $("pinInfo").textContent = "Usando GPIO " + s.irPin +
+    (s.irPinSetting < 0 ? " (detectado" + (s.detectedPins ? ": " + s.detectedPins : ": nenhum, padrão") + ")" : "");
+  $("wifiInfo").textContent = s.wifiConnected
+    ? "Conectado em " + s.wifiSsid + ": http://" + s.stationIp + " ou http://arcondicionado.local"
+    : s.wifiSsid ? "Tentando conectar em " + s.wifiSsid + "…" : "Rede do ESP: " + s.apSsid + " (http://192.168.4.1)";
+  if (!$("ssid").value) $("ssid").value = s.wifiSsid;
+}
+
+async function send(data, message) {
+  for (const id of ["power", "up", "down"]) $(id).disabled = true;
+  try {
+    render(await api("/api/ar", data));
+    showStatus(message + " · enviado: " + state.lastCommand, false);
+  } catch (error) {
+    showStatus("Falhou: " + error.message, true);
+  } finally {
+    $("power").disabled = false;
+    if (state) render(state);
+  }
+}
+
+$("power").onclick = () =>
+  send({ power: state.power ? 0 : 1 }, state.power ? "Desligando" : "Ligando");
+
+function changeTemp(delta) {
+  const temperature = state.temperature + delta;
+  if (temperature < state.minTemp || temperature > state.maxTemp) return;
+  send({ temperature }, state.power ? "Temperatura " + temperature + " °C" : "Guardado " + temperature + " °C (envia ao ligar)");
+}
+$("down").onclick = () => changeTemp(-1);
+$("up").onclick = () => changeTemp(1);
+
+$("saveConfig").onclick = async () => {
+  try {
+    editing = false;
+    render(await api("/api/config", { protocol: $("protocol").value, irPin: $("pin").value }));
+    showStatus("Configuração salva", false);
+  } catch (error) { showStatus("Falhou: " + error.message, true); }
+};
+
+$("saveWifi").onclick = async () => {
+  try {
+    render(await api("/api/wifi", { ssid: $("ssid").value.trim(), password: $("password").value }));
+    $("password").value = "";
+    showStatus("Conectando ao Wi-Fi…", false);
+  } catch (error) { showStatus("Falhou: " + error.message, true); }
+};
+
+async function start() {
+  $("pin").innerHTML = '<option value="-1">Automático</option>' +
+    PINS.map((p) => '<option value="' + p + '">GPIO ' + p + "</option>").join("");
+  try {
+    const protocols = await api("/api/protocolos");
+    $("protocol").innerHTML = protocols
+      .map((p) => '<option value="' + p.id + '">' + p.name + "</option>").join("");
+    render(await api("/api/estado"));
+  } catch (error) {
+    showStatus("Sem conexão com o ESP32", true);
+  }
+}
+start();
+setInterval(() => api("/api/estado").then(render).catch(() => {}), 5000);
+</script>
+</body>
+</html>
+)HTML";
