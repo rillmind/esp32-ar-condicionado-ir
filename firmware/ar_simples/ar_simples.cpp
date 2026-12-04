@@ -23,7 +23,7 @@
 
 // [A] Pinos
 const uint8_t PINO_LED_IR = 4;     // LED infravermelho (direto com resistor, ou pelo transistor)
-const uint8_t PINO_LED_AVISO = 18; // LED comum: pisca quando a busca acha o protocolo
+const uint8_t PINO_LED_AVISO = 18; // LED comum: pisca uma vez a cada comando enviado
 
 // [C] Variaveis
 const char *NOME_REDE = "ArCondicionado";
@@ -117,6 +117,9 @@ void enviarComando(int qualProtocolo, bool ligar, bool mudouAletas = false) {
     comando.swingv = mudouAletas ? stdAc::swingv_t::kAuto : stdAc::swingv_t::kOff;
   }
   ar.sendAc(comando, nullptr);
+  digitalWrite(PINO_LED_AVISO, HIGH); // pisca o LED de aviso: o comando saiu
+  delay(100);
+  digitalWrite(PINO_LED_AVISO, LOW);
   Serial.printf("Enviado: %s, %d C, %s\n", ligar ? "ligar" : "desligar", temperatura,
                 nome(qualProtocolo).c_str());
 }
@@ -213,18 +216,12 @@ void testarMetade() {
   busca = ENVIANDO;
 }
 
-// Sobrou um protocolo e o ar apitou com ele: usa, guarda na lista e pisca o LED de aviso
+// Sobrou um protocolo e o ar apitou com ele: usa e guarda na lista
 void achou() {
   usarProtocolo(protocolos[inicio]);
   busca = PARADA;
   ligado = true;
   avisoBusca = "Achou: " + nome(protocolo) + ".";
-  for (int i = 0; i < 5; i++) { // [F] pisca o LED de aviso 5 vezes
-    digitalWrite(PINO_LED_AVISO, HIGH);
-    delay(200);
-    digitalWrite(PINO_LED_AVISO, LOW);
-    delay(200);
-  }
   Serial.printf("Protocolo encontrado: %s\n", nome(protocolo).c_str());
 }
 
