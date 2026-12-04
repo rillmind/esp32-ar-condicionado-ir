@@ -55,6 +55,9 @@ select, input {
 }
 .info { font-size: .85rem; color: var(--muted); margin-top: 8px; word-break: break-word; }
 button:disabled { opacity: .6; }
+h2 { font-size: 1rem; margin: 0 0 8px; }
+.save.found { background: var(--on); margin-left: 8px; }
+.scanNow { margin-top: 10px; font-weight: 600; min-height: 1.4em; }
 </style>
 </head>
 <body>
@@ -72,6 +75,15 @@ button:disabled { opacity: .6; }
   </section>
 
   <section class="card">
+    <h2>Descobrir o protocolo</h2>
+    <div class="info">Deixe o ar <b>desligado</b> e o LED apontado para o painel dele, a menos de 1 m.
+      O ESP tenta "ligar" com um protocolo a cada 5 s. Quando o ar apitar ou ligar,
+      toque em <b>Funcionou!</b> na hora.</div>
+    <button id="scan" class="save">Procurar protocolo</button><button id="found" class="save found" hidden>Funcionou!</button>
+    <div id="scanNow" class="scanNow"></div>
+  </section>
+
+  <section class="card">
     <details>
       <summary>Configurações</summary>
 
@@ -84,6 +96,10 @@ button:disabled { opacity: .6; }
       <div id="pinInfo" class="info"></div>
       <button id="saveConfig" class="save">Salvar</button>
 
+      <label>Auto-teste do LED (precisa do receptor IR no GPIO 14)</label>
+      <button id="selfTest" class="save">Testar LED</button>
+      <div id="selfTestInfo" class="info"></div>
+
       <label for="ssid">Wi-Fi de casa (opcional)</label>
       <input id="ssid" placeholder="Nome da rede" autocomplete="off">
       <input id="password" type="password" placeholder="Senha" style="margin-top:8px">
@@ -94,7 +110,7 @@ button:disabled { opacity: .6; }
 </main>
 
 <script>
-const PINS = [4, 5, 13, 14, 16, 17, 18, 19, 21, 22, 23, 25, 26, 27, 32, 33];
+const PINS = [4, 5, 13, 16, 17, 18, 19, 21, 22, 23, 25, 26, 27, 32, 33];
 let state = null;
 let editing = false;
 const $ = (id) => document.getElementById(id);
@@ -132,6 +148,11 @@ function render(s) {
     ? "Conectado em " + s.wifiSsid + ": http://" + s.stationIp + " ou http://arcondicionado.local"
     : s.wifiSsid ? "Tentando conectar em " + s.wifiSsid + "…" : "Rede do ESP: " + s.apSsid + " (http://192.168.4.1)";
   if (!$("ssid").value) $("ssid").value = s.wifiSsid;
+  $("scan").textContent = s.scanning ? "Parar" : "Procurar protocolo";
+  $("found").hidden = !s.scanning;
+  $("scanNow").textContent = s.scanning
+    ? (s.scanPos ? "Testando " + s.scanPos + " de " + s.scanTotal + ": " + s.scanName : "Começando…")
+    : "Protocolo atual: " + s.protocolName;
 }
 
 async function send(data, message) {
@@ -157,6 +178,21 @@ function changeTemp(delta) {
 }
 $("down").onclick = () => changeTemp(-1);
 $("up").onclick = () => changeTemp(1);
+
+async function scan(acao, message) {
+  try {
+    render(await api("/api/procurar", { acao }));
+    showStatus(message, false);
+  } catch (error) { showStatus("Falhou: " + error.message, true); }
+}
+$("scan").onclick = () => state.scanning ? scan("parar", "Busca parada") : scan("iniciar", "Procurando…");
+$("found").onclick = () => scan("funcionou", "Protocolo salvo. Teste Ligar/Desligar para confirmar.");
+
+$("selfTest").onclick = async () => {
+  $("selfTestInfo").textContent = "Testando…";
+  try { $("selfTestInfo").textContent = (await api("/api/autoteste", {})).result; }
+  catch (error) { $("selfTestInfo").textContent = "Falhou: " + error.message; }
+};
 
 $("saveConfig").onclick = async () => {
   try {
@@ -187,7 +223,7 @@ async function start() {
   }
 }
 start();
-setInterval(() => api("/api/estado").then(render).catch(() => {}), 5000);
+setInterval(() => api("/api/estado").then(render).catch(() => {}), 1000);
 </script>
 </body>
 </html>

@@ -14,11 +14,17 @@
 #include <ESPmDNS.h>
 #include <IRac.h>
 #include <IRremoteESP8266.h>
+#include <IRrecv.h>
 #include <IRsend.h>
 #include <IRutils.h>
 #include <Preferences.h>
 #include <WebServer.h>
 #include <WiFi.h>
+#include <algorithm>
+#include <vector>
+#include <driver/adc.h>
+#include <driver/rtc_io.h>
+#include <esp_adc_cal.h>
 
 #include "pagina.h"
 
@@ -33,7 +39,8 @@ constexpr uint32_t AP_OFF_MS = 60000;      // conectado por esse tempo -> deslig
 constexpr uint32_t STA_RETRY_MS = 120000;  // com a rede propria ligada, tenta a de casa a cada 2 min
 
 // Pinos que podem ter o transistor; ficam de fora os de boot, flash, serial e so-entrada
-constexpr uint8_t CANDIDATE_PINS[] = {4,  5,  13, 14, 16, 17, 18, 19,
+constexpr uint8_t IR_RX_PIN = 14; // OUT do receptor IR (VS1838B/TSOP)
+constexpr uint8_t CANDIDATE_PINS[] = {4,  5,  13, 16, 17, 18, 19,
                                       21, 22, 23, 25, 26, 27, 32, 33};
 
 struct Settings {
@@ -54,6 +61,8 @@ Preferences prefs;
 WebServer server(80);
 IRsend *irSend = nullptr;
 IRac *irAc = nullptr;
+IRrecv irRecv(IR_RX_PIN, 1024, 50, true); // buffer grande: comandos de ar sao longos
+decode_results irResult;
 
 // ---------- configuracao salva ----------
 void loadSettings() {
@@ -139,9 +148,9 @@ void setupIr() {
 }
 
 // ---------- envio IR ----------
-void sendZhlt01() {
+void sendZhlt01(bool on) {
   uint8_t msg[12] = {0};
-  msg[7] = (power ? 0x02 : 0x00) | 0x18;                // ventilador auto, aletas fixas
+  msg[7] = (on ? 0x02 : 0x00) | 0x18;                // ventilador auto, aletas fixas
   msg[9] = 0x20 | (settings.temperature - MIN_TEMP);   // modo frio
   msg[11] = 0xD5;                                       // identificador do controle
   for (uint8_t i = 0; i < sizeof(msg); i += 2)
@@ -167,23 +176,87 @@ String protocolName(int protocol) {
   return typeToString((decode_type_t)protocol);
 }
 
-void sendAcState() {
-  if (settings.protocol == PROTOCOL_ZHLT01) {
-    sendZhlt01();
+void sendProtocol(int protocol, bool on) {
+  if (protocol == PROTOCOL_ZHLT01) {
+    sendZhlt01(on);
   } else {
     stdAc::state_t st;
     IRac::initState(&st);
-    st.protocol = (decode_type_t)settings.protocol;
-    st.power = power;
+    st.protocol = (decode_type_t)protocol;
+    st.power = on;
     st.mode = stdAc::opmode_t::kCool;
     st.celsius = true;
     st.degrees = settings.temperature;
     st.fanspeed = stdAc::fanspeed_t::kAuto;
     irAc->sendAc(st, nullptr);
   }
-  lastCommand = String(power ? "ligar" : "desligar") + ", " +
-                settings.temperature + " C, " + protocolName(settings.protocol);
+  lastCommand = String(on ? "ligar" : "desligar") + ", " + settings.temperature +
+                " C, " + protocolName(protocol);
   Serial.printf("[IR] enviado: %s (GPIO %u)\n", lastCommand.c_str(), irPin);
+}
+
+void sendAcState() { sendProtocol(settings.protocol, power); }
+
+bool isValidProtocol(int protocol);
+String selfTest();
+
+// ---------- procurar protocolo ----------
+// Manda "ligar" com um protocolo por vez. Primeiro os de marcas comuns no Brasil
+// (Midea/Springer/Carrier, Gree, LG, Samsung, Consul/Brastemp, TCL, Elgin), depois o resto.
+constexpr uint32_t SCAN_INTERVAL_MS = 5000;
+constexpr int SCAN_FIRST[] = {
+    decode_type_t::CARRIER_AC64, decode_type_t::MIDEA,      decode_type_t::COOLIX,
+    decode_type_t::GREE,         decode_type_t::LG,         decode_type_t::LG2,
+    decode_type_t::SAMSUNG_AC,   decode_type_t::WHIRLPOOL_AC, decode_type_t::TCL112AC,
+    PROTOCOL_ZHLT01};
+
+std::vector<int> scanOrder;
+bool scanning = false;
+int scanPos = -1; // indice do ultimo protocolo enviado
+uint32_t scanLastAt = 0;
+
+void buildScanOrder() {
+  for (int protocol : SCAN_FIRST)
+    if (isValidProtocol(protocol))
+      scanOrder.push_back(protocol);
+  for (int p = 1; p <= kLastDecodeType; p++)
+    if (isValidProtocol(p) &&
+        std::find(scanOrder.begin(), scanOrder.end(), p) == scanOrder.end())
+      scanOrder.push_back(p);
+}
+
+void startScan() {
+  scanning = true;
+  scanPos = -1;
+  scanLastAt = millis() - SCAN_INTERVAL_MS; // primeiro envio na hora
+  Serial.printf("[PROCURAR] %u protocolos, um a cada %u s\n", scanOrder.size(),
+                SCAN_INTERVAL_MS / 1000);
+}
+
+void stopScan(const char *why) {
+  scanning = false;
+  Serial.printf("[PROCURAR] %s\n", why);
+}
+
+// Salva o protocolo enviado por ultimo (o ar acabou de reagir a ele)
+void acceptScan() {
+  if (scanPos < 0)
+    return stopScan("parado antes do primeiro envio");
+  settings.protocol = scanOrder[scanPos];
+  power = true;
+  saveSettings();
+  stopScan(("protocolo salvo: " + protocolName(settings.protocol)).c_str());
+}
+
+void updateScan() {
+  if (!scanning || millis() - scanLastAt < SCAN_INTERVAL_MS)
+    return;
+  if (scanPos + 1 >= (int)scanOrder.size())
+    return stopScan("fim da lista, nenhum protocolo confirmado");
+  scanPos++;
+  scanLastAt = millis();
+  Serial.printf("[PROCURAR] %d/%u: ", scanPos + 1, scanOrder.size());
+  sendProtocol(scanOrder[scanPos], true);
 }
 
 bool isValidProtocol(int protocol) {
@@ -219,6 +292,11 @@ String stateJson() {
   json += ",\"wifiConnected\":" + String(WiFi.status() == WL_CONNECTED ? "true" : "false");
   json += ",\"stationIp\":\"" + WiFi.localIP().toString() + "\"";
   json += ",\"apSsid\":\"" + jsonEscape(WiFi.softAPSSID()) + "\"";
+  json += ",\"scanning\":" + String(scanning ? "true" : "false");
+  json += ",\"scanPos\":" + String(scanPos + 1);
+  json += ",\"scanTotal\":" + String(scanOrder.size());
+  json += ",\"scanName\":\"" +
+          (scanPos >= 0 ? jsonEscape(protocolName(scanOrder[scanPos])) : String("")) + "\"";
   json += "}";
   return json;
 }
@@ -257,6 +335,20 @@ void handleAc() {
   // Com o ar desligado, so guarda a temperatura (enviar poderia ligar o ar)
   if (server.hasArg("power") || power)
     sendAcState();
+  replyState();
+}
+
+// POST /api/procurar  acao=iniciar|parar|funcionou
+void handleScan() {
+  const String action = server.arg("acao");
+  if (action == "iniciar")
+    startScan();
+  else if (action == "parar")
+    stopScan("parado pela pagina");
+  else if (action == "funcionou")
+    acceptScan();
+  else
+    return replyError("acao invalida");
   replyState();
 }
 
@@ -319,6 +411,11 @@ void setupServer() {
             [] { server.send(200, "application/json", protocolsJson()); });
   server.on("/api/ar", HTTP_POST, handleAc);
   server.on("/api/config", HTTP_POST, handleConfig);
+  server.on("/api/procurar", HTTP_POST, handleScan);
+  server.on("/api/autoteste", HTTP_POST, [] {
+    const String result = selfTest();
+    server.send(200, "application/json", "{\"result\":\"" + jsonEscape(result) + "\"}");
+  });
   server.on("/api/wifi", HTTP_POST, handleWifi);
   server.on("/api/piscar", HTTP_POST, [] {
     replyState();
@@ -436,9 +533,120 @@ void setupWifi() {
     MDNS.addService("http", "tcp", 80);
 }
 
+// ---------- medicao do GPIO 4 ----------
+// Mede a tensao do GPIO 4 com o pull-up e com o pull-down internos (~45 kOhm).
+// Com resistor + LED IR ate o GND, o pull-up faz uma corrente minima passar e o
+// pino fica perto da tensao do LED (~1 V). O GPIO 4 e do ADC2, que nao funciona
+// com o Wi-Fi ligado: o Wi-Fi e desligado por ~1 s.
+uint32_t readAdc2Mv(adc2_channel_t channel, gpio_num_t gpio, bool pullUp,
+                    const esp_adc_cal_characteristics_t *cal) {
+  adc2_config_channel_atten(channel, ADC_ATTEN_DB_12); // tambem desliga os pulls
+  rtc_gpio_pullup_dis(gpio);
+  rtc_gpio_pulldown_dis(gpio);
+  if (pullUp)
+    rtc_gpio_pullup_en(gpio);
+  else
+    rtc_gpio_pulldown_en(gpio);
+  delay(20);
+  uint32_t total = 0;
+  for (uint8_t i = 0; i < 16; i++) {
+    int raw = 0;
+    if (adc2_get_raw(channel, ADC_WIDTH_BIT_12, &raw) != ESP_OK)
+      return UINT32_MAX;
+    total += esp_adc_cal_raw_to_voltage(raw, cal);
+  }
+  rtc_gpio_pullup_dis(gpio);
+  rtc_gpio_pulldown_dis(gpio);
+  rtc_gpio_deinit(gpio);
+  return total / 16;
+}
+
+void measureIrPin() {
+  Serial.println("[MEDIR] GPIO 4: desligando o Wi-Fi por ~1 s para usar o ADC2...");
+  const wifi_mode_t mode = WiFi.getMode();
+  WiFi.mode(WIFI_OFF);
+  delay(100);
+
+  esp_adc_cal_characteristics_t cal;
+  esp_adc_cal_characterize(ADC_UNIT_2, ADC_ATTEN_DB_12, ADC_WIDTH_BIT_12, 1100, &cal);
+  const uint32_t up = readAdc2Mv(ADC2_CHANNEL_0, GPIO_NUM_4, true, &cal);
+  const uint32_t down = readAdc2Mv(ADC2_CHANNEL_0, GPIO_NUM_4, false, &cal);
+  // GPIO 14 = OUT do receptor (ADC2 canal 6). Alimentado, a saida dele fica alta.
+  const uint32_t rx = readAdc2Mv(ADC2_CHANNEL_6, GPIO_NUM_14, false, &cal);
+  irRecv.enableIRIn(); // o ADC tirou o pino do receptor do modo digital
+  if (irSend)
+    irSend->begin(); // volta a ser a saida do IR
+
+  // Religa o Wi-Fi como estava
+  WiFi.mode(WIFI_STA);
+  connectStation();
+  if (mode & WIFI_AP)
+    startAp();
+
+  if (up == UINT32_MAX || down == UINT32_MAX) {
+    Serial.println("[MEDIR] falha ao ler o ADC2");
+    return;
+  }
+  Serial.printf("[MEDIR] GPIO 4 com pull-up: %u mV | com pull-down: %u mV\n", up, down);
+  Serial.printf("[MEDIR] GPIO 14 (receptor) com pull-down: %u mV -> %s\n", rx,
+                rx == UINT32_MAX ? "falha" : rx > 1500 ? "receptor alimentado"
+                : rx > 400 ? "duvidoso" : "sem receptor alimentado");
+  if (up > 2500)
+    Serial.println("[MEDIR] -> nao passa corrente ate o GND: LED invertido, mau contato "
+                   "ou o circuito nao esta no GPIO 4/GND");
+  else if (up > 600)
+    Serial.println("[MEDIR] -> passa corrente por um LED/diodo ate o GND: ligacao parece certa");
+  else
+    Serial.println("[MEDIR] -> GPIO 4 quase em curto com o GND (resistor faltando?)");
+}
+
+// ---------- receptor IR ----------
+// Mostra tudo que o receptor decodifica (ex.: o controle original do ar).
+void readReceiver() {
+  if (!irRecv.decode(&irResult))
+    return;
+  Serial.printf("[RX] %s, %u bits\n", typeToString(irResult.decode_type).c_str(),
+                irResult.bits);
+  if (irResult.decode_type != decode_type_t::UNKNOWN)
+    Serial.print(resultToHumanReadableBasic(&irResult));
+  irRecv.resume();
+}
+
+// Manda um codigo NEC conhecido pelo LED e confere se o receptor recebeu igual.
+String selfTest() {
+  constexpr uint64_t CODE = 0x20DF10EF;
+  uint8_t ok = 0, other = 0;
+  for (uint8_t attempt = 0; attempt < 3; attempt++) {
+    irRecv.resume();
+    while (irRecv.decode(&irResult)) // descarta o que estava no buffer
+      irRecv.resume();
+    irSend->sendNEC(CODE, 32);
+    const uint32_t start = millis();
+    bool got = false;
+    while (millis() - start < 300 && !(got = irRecv.decode(&irResult)))
+      delay(5);
+    if (got && irResult.decode_type == decode_type_t::NEC && irResult.value == CODE)
+      ok++;
+    else if (got)
+      other++;
+    irRecv.resume();
+    delay(100);
+  }
+  String result;
+  if (ok > 0)
+    result = "OK: o receptor recebeu " + String(ok) + " de 3 envios do LED. LED e receptor funcionam.";
+  else if (other > 0)
+    result = "Recebeu algo diferente (" + String(other) + " de 3): sinal fraco/saturado, aproxime ou afaste.";
+  else
+    result = "Nada recebido: LED nao emite, receptor ligado errado ou fora de alinhamento.";
+  Serial.printf("[AUTOTESTE] %s\n", result.c_str());
+  return result;
+}
+
 // ---------- serial (para teste sem celular) ----------
 constexpr char HELP[] = "Comandos: on | off | t <16-30> | estado | pinos | "
-                        "wifi [<rede> <senha> | esquecer] | redes | piscar";
+                        "wifi [<rede> <senha> | esquecer] | redes | piscar | medir | "
+                        "procurar | parar | funcionou | autoteste";
 
 void handleSerial() {
   if (!Serial.available())
@@ -470,6 +678,16 @@ void handleSerial() {
     listNetworks();
   } else if (cmd == "piscar") {
     blinkIr();
+  } else if (cmd == "medir") {
+    measureIrPin();
+  } else if (cmd == "procurar") {
+    startScan();
+  } else if (cmd == "parar") {
+    stopScan("parado pela serial");
+  } else if (cmd == "autoteste") {
+    selfTest();
+  } else if (cmd == "funcionou") {
+    acceptScan();
   } else if (cmd == "wifi esquecer") {
     setWifi("", "");
     Serial.println("[WIFI] rede esquecida");
@@ -492,7 +710,10 @@ void setup() {
   Serial.println("\n=== Ar-condicionado IR + Web ===");
 
   loadSettings();
+  buildScanOrder();
   setupIr();
+  irRecv.enableIRIn();
+  Serial.printf("[RX] receptor IR no GPIO %u\n", IR_RX_PIN);
   setupWifi();
   setupServer();
 
@@ -505,4 +726,6 @@ void loop() {
   server.handleClient();
   handleSerial();
   updateAp();
+  updateScan();
+  readReceiver();
 }
