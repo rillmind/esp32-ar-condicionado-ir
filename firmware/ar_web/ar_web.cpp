@@ -646,7 +646,7 @@ String selfTest() {
 // ---------- serial (para teste sem celular) ----------
 constexpr char HELP[] = "Comandos: on | off | t <16-30> | estado | pinos | "
                         "wifi [<rede> <senha> | esquecer] | redes | piscar | medir | "
-                        "procurar | parar | funcionou | autoteste";
+                        "procurar | parar | funcionou | autoteste | proto <nome>";
 
 void handleSerial() {
   if (!Serial.available())
@@ -684,6 +684,19 @@ void handleSerial() {
     startScan();
   } else if (cmd == "parar") {
     stopScan("parado pela serial");
+  } else if (cmd.startsWith("proto ")) {
+    // proto <NOME> (ex.: proto SAMSUNG_AC, proto zhlt01): escolhe o protocolo
+    String name = cmd.substring(6);
+    name.trim();
+    int protocol = name.equalsIgnoreCase("zhlt01") ? PROTOCOL_ZHLT01
+                                                   : (int)strToDecodeType(name.c_str());
+    if (!isValidProtocol(protocol)) {
+      Serial.printf("[AR] protocolo invalido: %s\n", name.c_str());
+    } else {
+      settings.protocol = protocol;
+      saveSettings();
+      Serial.printf("[AR] protocolo: %s\n", protocolName(protocol).c_str());
+    }
   } else if (cmd == "autoteste") {
     selfTest();
   } else if (cmd == "funcionou") {
