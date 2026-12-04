@@ -22,7 +22,8 @@
 #include <vector>
 
 // [A] Pinos
-const uint8_t PINO_LED_IR = 4; // LED infravermelho (direto com resistor, ou pelo transistor)
+const uint8_t PINO_LED_IR = 4;     // LED infravermelho (direto com resistor, ou pelo transistor)
+const uint8_t PINO_LED_AVISO = 18; // LED comum: pisca quando a busca acha o protocolo
 
 // [C] Variaveis
 const char *NOME_REDE = "ArCondicionado";
@@ -37,6 +38,7 @@ int ventilador = 0;   // 0 auto, 2 baixo, 3 medio, 4 alto
 bool aletas = false;  // aletas movendo ou paradas
 int protocolo = decode_type_t::COOLIX; // o Carrier testado usa COOLIX
 unsigned long desligarEm = 0;          // sleep timer: hora (millis) de desligar; 0 = sem timer
+std::vector<int> conhecidos;           // protocolos que ja funcionaram (salvos no ESP32)
 
 // Busca por grupos: manda metade dos candidatos e pergunta se o ar apitou.
 // Apitou: o certo esta nessa metade. Nao apitou: esta na outra. Repete ate sobrar um.
@@ -46,6 +48,7 @@ std::vector<int> protocolos; // todos os protocolos de ar que a biblioteca sabe 
 int inicio = 0, fim = 0;     // candidatos: protocolos[inicio] ate protocolos[fim - 1]
 int meio = 0;                // o grupo testado vai de inicio ate meio - 1
 int proximo = 0;             // proximo protocolo do grupo a ser enviado
+String avisoBusca;           // resultado da ultima busca, mostrado na pagina
 unsigned long ultimoEnvio = 0;
 const unsigned long INTERVALO_BUSCA = 1000; // 1 s entre protocolos (ms)
 
@@ -54,6 +57,50 @@ WebServer servidor(80); // servidor web na porta 80
 Preferences memoria;    // guarda o protocolo mesmo desligando o ESP32
 
 String nome(int p) { return typeToString((decode_type_t)p); }
+
+// ---- Protocolos conhecidos: ficam salvos como texto, ex.: "15,20,46" ----
+bool conhece(int p) {
+  for (int c : conhecidos) {
+    if (c == p) return true;
+  }
+  return false;
+}
+
+void salvarConhecidos() {
+  String texto;
+  for (int c : conhecidos) {
+    texto += String(c) + ",";
+  }
+  memoria.putString("conhecidos", texto);
+}
+
+void carregarConhecidos() {
+  // Primeira vez: a lista comeca so com o COOLIX (testado no Carrier) e ele vira o atual
+  if (!memoria.isKey("conhecidos")) {
+    protocolo = decode_type_t::COOLIX;
+    memoria.putInt("protocolo", protocolo);
+    memoria.putString("conhecidos", String(protocolo) + ",");
+  }
+  String texto = memoria.getString("conhecidos");
+  int inicioNumero = 0;
+  for (int i = 0; i < (int)texto.length(); i++) {
+    if (texto[i] == ',') { // cada virgula fecha um numero
+      int p = texto.substring(inicioNumero, i).toInt();
+      if (IRac::isProtocolSupported((decode_type_t)p) && !conhece(p)) conhecidos.push_back(p);
+      inicioNumero = i + 1;
+    }
+  }
+}
+
+// Usa um protocolo e guarda que ele funciona
+void usarProtocolo(int p) {
+  protocolo = p;
+  memoria.putInt("protocolo", protocolo);
+  if (!conhece(p)) { // [E] so adiciona se ainda nao estiver na lista
+    conhecidos.push_back(p);
+    salvarConhecidos();
+  }
+}
 
 // [F] Atuador: monta o comando e manda pelo LED IR
 void enviarComando(int qualProtocolo, bool ligar, bool mudouAletas = false) {
@@ -117,16 +164,24 @@ void mostrarPagina() {
     p += "<p>Desliga em " + String((desligarEm - millis()) / 60000 + 1) + " min</p>";
   }
 
-  p += "<h3>Protocolo: " + nome(protocolo) + "</h3>";
+  p += "<h3>Protocolo: " + nome(protocolo) + "</h3><p>J&aacute; funcionaram:</p>";
+  for (int c : conhecidos) {
+    p += botao("/usar?p=" + String(c), nome(c), c == protocolo);
+  }
+  if (conhece(protocolo)) {
+    p += "<br>" + botao("/esquecer", "Esquecer " + nome(protocolo));
+  }
   if (busca == PARADA) {
-    p += "<p>Deixe o ar desligado e o LED perto dele.</p>" + botao("/procurar", "Procurar protocolo");
+    p += "<p>" + avisoBusca + " Deixe o ar desligado e o LED perto dele.</p>" +
+         botao("/procurar", "Procurar protocolo");
   } else if (busca == ENVIANDO) {
     p += "<p>Enviando grupo: " + String(proximo - inicio) + " de " + String(meio - inicio) +
-         " protocolos. Preste aten&ccedil;&atilde;o no ar...</p>" + botao("/parar", "Parar");
+         " protocolos. Preste aten&ccedil;&atilde;o no ar...</p>" +
+         botao("/apitouagora", "Apitou! Parar aqui", true) + botao("/parar", "Cancelar");
   } else {
     p += "<p>Restam " + String(fim - inicio) + " candidatos. O ar apitou?</p>" +
          botao("/apitou?v=1", "Apitou", true) + botao("/apitou?v=0", "N&atilde;o apitou") +
-         botao("/parar", "Parar");
+         botao("/parar", "Cancelar");
   }
   p += "</body></html>";
   servidor.send(200, "text/html", p);
@@ -158,24 +213,52 @@ void testarMetade() {
   busca = ENVIANDO;
 }
 
+// Sobrou um protocolo e o ar apitou com ele: usa, guarda na lista e pisca o LED de aviso
+void achou() {
+  usarProtocolo(protocolos[inicio]);
+  busca = PARADA;
+  ligado = true;
+  avisoBusca = "Achou: " + nome(protocolo) + ".";
+  for (int i = 0; i < 5; i++) { // [F] pisca o LED de aviso 5 vezes
+    digitalWrite(PINO_LED_AVISO, HIGH);
+    delay(200);
+    digitalWrite(PINO_LED_AVISO, LOW);
+    delay(200);
+  }
+  Serial.printf("Protocolo encontrado: %s\n", nome(protocolo).c_str());
+}
+
+// O ar apitou no meio do grupo: o certo esta entre os que ja foram enviados
+void apitouAgora() {
+  if (busca == ENVIANDO && proximo > inicio) { // [E] precisa ter enviado algum
+    fim = proximo; // candidatos: do inicio do grupo ate o ultimo enviado
+    if (fim - inicio == 1) {
+      achou(); // so um foi enviado: foi ele
+    } else {
+      testarMetade(); // continua dividindo so esse pedaco
+    }
+  }
+  voltar();
+}
+
 // O ar apitou (ou nao) depois do grupo: fica com a metade certa
 void responder() {
   if (busca != PERGUNTANDO) {
     return voltar();
   }
-  if (servidor.arg("v") == "1") {
+  bool apitou = servidor.arg("v") == "1";
+  if (apitou) {
     fim = meio; // [E] o certo esta no grupo que acabou de ser enviado
   } else {
     inicio = meio; // esta na outra metade
   }
-  if (fim - inicio == 1) { // sobrou um: achou
-    protocolo = protocolos[inicio];
-    memoria.putInt("protocolo", protocolo);
-    busca = PARADA;
-    ligado = true;
-    Serial.printf("Protocolo encontrado: %s\n", nome(protocolo).c_str());
+  // So conta como achado se o ar apitou com um protocolo sozinho no grupo.
+  // Se sobrou um por eliminacao, ele ainda e testado sozinho na proxima rodada.
+  if (apitou && fim - inicio == 1) {
+    achou();
   } else if (fim - inicio < 1) {
-    busca = PARADA; // respostas contraditorias: nao achou
+    busca = PARADA; // o ultimo candidato tambem nao apitou
+    avisoBusca = "Nenhum protocolo fez o ar apitar.";
   } else {
     testarMetade();
   }
@@ -225,6 +308,19 @@ void configurarRotas() {
     voltar();
   });
   servidor.on("/apitou", responder);
+  servidor.on("/apitouagora", apitouAgora);
+  servidor.on("/usar", [] {
+    int p = servidor.arg("p").toInt();
+    if (conhece(p)) usarProtocolo(p); // [E] so aceita um da lista
+    voltar();
+  });
+  servidor.on("/esquecer", [] { // tira o protocolo atual da lista
+    for (int i = 0; i < (int)conhecidos.size(); i++) {
+      if (conhecidos[i] == protocolo) conhecidos.erase(conhecidos.begin() + i);
+    }
+    salvarConhecidos();
+    voltar();
+  });
   servidor.on("/parar", [] { busca = PARADA; voltar(); });
 }
 
@@ -254,9 +350,11 @@ void verificarTimer() {
 // [B] Inicializacao
 void setup() {
   Serial.begin(115200);
+  pinMode(PINO_LED_AVISO, OUTPUT);
 
   memoria.begin("ar", false);
   protocolo = memoria.getInt("protocolo", decode_type_t::COOLIX);
+  carregarConhecidos();
 
   for (int p = 1; p <= kLastDecodeType; p++) { // lista os protocolos de ar suportados
     if (IRac::isProtocolSupported((decode_type_t)p)) {
@@ -267,6 +365,10 @@ void setup() {
   WiFi.softAP(NOME_REDE, SENHA_REDE); // o ESP32 cria a propria rede Wi-Fi
   Serial.print("Rede criada. Abra http://");
   Serial.println(WiFi.softAPIP()); // 192.168.4.1
+  Serial.println("Protocolo atual: " + nome(protocolo));
+  Serial.print("Protocolos conhecidos:");
+  for (int c : conhecidos) Serial.print(" " + nome(c));
+  Serial.println();
 
   configurarRotas();
   servidor.begin();
