@@ -47,6 +47,9 @@ struct Settings {
   int protocol = PROTOCOL_ZHLT01;
   int irPin = -1; // -1 = detectar
   uint8_t temperature = 24;
+  int mode = (int)stdAc::opmode_t::kCool;     // 0 auto, 1 frio, 2 quente, 3 seco, 4 ventilar
+  int fan = (int)stdAc::fanspeed_t::kAuto;    // 0 auto, 2 baixo, 3 medio, 4 alto
+  bool swing = false;                         // aletas movendo
   String wifiSsid;
   String wifiPassword;
 };
@@ -71,6 +74,11 @@ void loadSettings() {
   settings.protocol = prefs.getInt("proto", PROTOCOL_ZHLT01);
   settings.irPin = prefs.getInt("pin", -1);
   settings.temperature = prefs.getUChar("temp", 24);
+  settings.mode = prefs.getInt("mode", (int)stdAc::opmode_t::kCool);
+  settings.fan = prefs.getInt("fan", (int)stdAc::fanspeed_t::kAuto);
+  settings.swing = prefs.getBool("swing", false);
+  if (settings.mode < 0 || settings.mode > 4) // valor salvo invalido
+    settings.mode = (int)stdAc::opmode_t::kCool;
   if (prefs.isKey("ssid")) { // evita aviso no log quando ainda nao ha rede salva
     settings.wifiSsid = prefs.getString("ssid");
     settings.wifiPassword = prefs.getString("pass");
@@ -83,6 +91,9 @@ void saveSettings() {
   prefs.putInt("proto", settings.protocol);
   prefs.putInt("pin", settings.irPin);
   prefs.putUChar("temp", settings.temperature);
+  prefs.putInt("mode", settings.mode);
+  prefs.putInt("fan", settings.fan);
+  prefs.putBool("swing", settings.swing);
   prefs.putString("ssid", settings.wifiSsid);
   prefs.putString("pass", settings.wifiPassword);
   prefs.end();
@@ -148,10 +159,29 @@ void setupIr() {
 }
 
 // ---------- envio IR ----------
-void sendZhlt01(bool on) {
+// Modo, ventilador e aletas que o ar recebe. A busca de protocolo usa sempre o
+// basico (frio, ventilador automatico, aletas paradas) para nao confundir o teste.
+struct AcOptions {
+  int mode;
+  int fan;
+  bool swing;
+};
+AcOptions currentOptions() { return {settings.mode, settings.fan, settings.swing}; }
+constexpr AcOptions BASIC_OPTIONS = {(int)stdAc::opmode_t::kCool,
+                                     (int)stdAc::fanspeed_t::kAuto, false};
+
+void sendZhlt01(bool on, const AcOptions &opt) {
+  constexpr uint8_t MODES[] = {0x00, 0x20, 0x80, 0x40, 0x60}; // auto, frio, quente, seco, ventilar
+  uint8_t fanBits = 0x00;                                     // auto
+  if (opt.fan == (int)stdAc::fanspeed_t::kLow)
+    fanBits = 0x60;
+  else if (opt.fan == (int)stdAc::fanspeed_t::kMedium)
+    fanBits = 0x40;
+  else if (opt.fan == (int)stdAc::fanspeed_t::kHigh)
+    fanBits = 0x20;
   uint8_t msg[12] = {0};
-  msg[7] = (on ? 0x02 : 0x00) | 0x18;                // ventilador auto, aletas fixas
-  msg[9] = 0x20 | (settings.temperature - MIN_TEMP);   // modo frio
+  msg[7] = (on ? 0x02 : 0x00) | fanBits | (opt.swing ? 0x04 : 0x18);
+  msg[9] = MODES[opt.mode] | (settings.temperature - MIN_TEMP);
   msg[11] = 0xD5;                                       // identificador do controle
   for (uint8_t i = 0; i < sizeof(msg); i += 2)
     msg[i] = ~msg[i + 1];
@@ -176,26 +206,43 @@ String protocolName(int protocol) {
   return typeToString((decode_type_t)protocol);
 }
 
-void sendProtocol(int protocol, bool on) {
+const char *MODE_NAMES[] = {"auto", "frio", "quente", "seco", "ventilar"};
+
+const char *fanName(int fan) {
+  switch (fan) {
+  case (int)stdAc::fanspeed_t::kLow:
+    return "baixo";
+  case (int)stdAc::fanspeed_t::kMedium:
+    return "medio";
+  case (int)stdAc::fanspeed_t::kHigh:
+    return "alto";
+  default:
+    return "auto";
+  }
+}
+
+void sendProtocol(int protocol, bool on, const AcOptions &opt) {
   if (protocol == PROTOCOL_ZHLT01) {
-    sendZhlt01(on);
+    sendZhlt01(on, opt);
   } else {
     stdAc::state_t st;
     IRac::initState(&st);
     st.protocol = (decode_type_t)protocol;
     st.power = on;
-    st.mode = stdAc::opmode_t::kCool;
+    st.mode = (stdAc::opmode_t)opt.mode;
     st.celsius = true;
     st.degrees = settings.temperature;
-    st.fanspeed = stdAc::fanspeed_t::kAuto;
+    st.fanspeed = (stdAc::fanspeed_t)opt.fan;
+    st.swingv = opt.swing ? stdAc::swingv_t::kAuto : stdAc::swingv_t::kOff;
     irAc->sendAc(st, nullptr);
   }
-  lastCommand = String(on ? "ligar" : "desligar") + ", " + settings.temperature +
-                " C, " + protocolName(protocol);
+  lastCommand = String(on ? "ligar" : "desligar") + ", " + settings.temperature + " C, " +
+                MODE_NAMES[opt.mode] + ", ventilador " + fanName(opt.fan) +
+                (opt.swing ? ", aletas movendo" : "") + ", " + protocolName(protocol);
   Serial.printf("[IR] enviado: %s (GPIO %u)\n", lastCommand.c_str(), irPin);
 }
 
-void sendAcState() { sendProtocol(settings.protocol, power); }
+void sendAcState() { sendProtocol(settings.protocol, power, currentOptions()); }
 
 bool isValidProtocol(int protocol);
 String selfTest();
@@ -256,7 +303,7 @@ void updateScan() {
   scanPos++;
   scanLastAt = millis();
   Serial.printf("[PROCURAR] %d/%u: ", scanPos + 1, scanOrder.size());
-  sendProtocol(scanOrder[scanPos], true);
+  sendProtocol(scanOrder[scanPos], true, BASIC_OPTIONS);
 }
 
 bool isValidProtocol(int protocol) {
@@ -281,6 +328,9 @@ String stateJson() {
   String json = "{";
   json += "\"power\":" + String(power ? "true" : "false");
   json += ",\"temperature\":" + String(settings.temperature);
+  json += ",\"mode\":" + String(settings.mode);
+  json += ",\"fan\":" + String(settings.fan);
+  json += ",\"swing\":" + String(settings.swing ? "true" : "false");
   json += ",\"minTemp\":" + String(MIN_TEMP) + ",\"maxTemp\":" + String(MAX_TEMP);
   json += ",\"protocol\":" + String(settings.protocol);
   json += ",\"protocolName\":\"" + jsonEscape(protocolName(settings.protocol)) + "\"";
@@ -320,8 +370,25 @@ void replyError(const char *message) {
               String("{\"error\":\"") + message + "\"}");
 }
 
-// POST /api/ar  power=1|0 & temperature=16..30 (qualquer um dos dois)
+// POST /api/ar  power=1|0, temperature=16..30, mode=0..4, fan=0|2|3|4, swing=0|1
+// (qualquer combinacao). Com o ar ligado, cada mudanca e enviada na hora.
 void handleAc() {
+  if (server.hasArg("mode")) {
+    const int mode = server.arg("mode").toInt();
+    if (mode < 0 || mode > 4)
+      return replyError("modo invalido");
+    settings.mode = mode;
+  }
+  if (server.hasArg("fan")) {
+    const int fan = server.arg("fan").toInt();
+    if (fan != 0 && (fan < 2 || fan > 4))
+      return replyError("ventilador invalido");
+    settings.fan = fan;
+  }
+  if (server.hasArg("swing"))
+    settings.swing = server.arg("swing") == "1";
+  if (server.hasArg("mode") || server.hasArg("fan") || server.hasArg("swing"))
+    saveSettings();
   if (server.hasArg("temperature")) {
     const int temp = server.arg("temperature").toInt();
     if (temp < MIN_TEMP || temp > MAX_TEMP)
@@ -332,7 +399,7 @@ void handleAc() {
   if (server.hasArg("power"))
     power = server.arg("power") == "1";
 
-  // Com o ar desligado, so guarda a temperatura (enviar poderia ligar o ar)
+  // Com o ar desligado, so guarda os ajustes (enviar poderia ligar o ar)
   if (server.hasArg("power") || power)
     sendAcState();
   replyState();

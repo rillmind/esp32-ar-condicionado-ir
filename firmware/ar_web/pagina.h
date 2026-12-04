@@ -58,6 +58,12 @@ button:disabled { opacity: .6; }
 h2 { font-size: 1rem; margin: 0 0 8px; }
 .save.found { background: var(--on); margin-left: 8px; }
 .scanNow { margin-top: 10px; font-weight: 600; min-height: 1.4em; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.chip {
+  flex: 1 1 auto; padding: 9px 8px; border-radius: 8px; border: 1px solid var(--line);
+  background: var(--bg); color: var(--text); font-size: .95rem; cursor: pointer;
+}
+.chip.sel { background: var(--accent); border-color: var(--accent); color: #fff; }
 </style>
 </head>
 <body>
@@ -71,6 +77,12 @@ h2 { font-size: 1rem; margin: 0 0 8px; }
       <div class="value"><span id="temp">--</span><small> °C</small></div>
       <button id="up" aria-label="Aumentar temperatura">+</button>
     </div>
+    <label>Modo</label>
+    <div class="chips" id="modes"></div>
+    <label>Ventilador</label>
+    <div class="chips" id="fans"></div>
+    <label>Aletas</label>
+    <div class="chips" id="swings"></div>
     <div id="status" class="status"></div>
   </section>
 
@@ -131,8 +143,32 @@ async function api(path, data) {
   return body;
 }
 
+// [valor, texto] de cada opcao; o valor e o que a API espera
+const MODES = [[1, "Frio"], [0, "Auto"], [3, "Seco"], [4, "Ventilar"], [2, "Quente"]];
+const FANS = [[0, "Auto"], [2, "Baixo"], [3, "Médio"], [4, "Alto"]];
+const SWINGS = [[0, "Paradas"], [1, "Movendo"]];
+
+function chips(id, options, key) {
+  $(id).innerHTML = options.map(([value, text]) =>
+    '<button class="chip" data-value="' + value + '">' + text + "</button>").join("");
+  for (const button of $(id).children) {
+    button.onclick = () => {
+      const value = Number(button.dataset.value);
+      send({ [key]: value }, (state.power ? "" : "Guardado (envia ao ligar): ") + button.textContent);
+    };
+  }
+}
+
+function markChips(id, value) {
+  for (const button of $(id).children)
+    button.classList.toggle("sel", Number(button.dataset.value) === value);
+}
+
 function render(s) {
   state = s;
+  markChips("modes", s.mode);
+  markChips("fans", s.fan);
+  markChips("swings", s.swing ? 1 : 0);
   $("power").textContent = s.power ? "Ligado — toque para desligar" : "Desligado — toque para ligar";
   $("power").classList.toggle("on", s.power);
   $("temp").textContent = s.temperature;
@@ -211,6 +247,9 @@ $("saveWifi").onclick = async () => {
 };
 
 async function start() {
+  chips("modes", MODES, "mode");
+  chips("fans", FANS, "fan");
+  chips("swings", SWINGS, "swing");
   $("pin").innerHTML = '<option value="-1">Automático</option>' +
     PINS.map((p) => '<option value="' + p + '">GPIO ' + p + "</option>").join("");
   try {
