@@ -69,6 +69,16 @@ Em 03/12, nas duas ordens de pernas mais comuns (OUT-GND-VCC e GND-VCC-OUT), o G
 ~128 mV: receptor sem sinal. Falta conferir a fiação (3V3 fica colado ao EN) e identificar o
 componente.
 
+## Ar testado
+
+04/12/2026: Carrier piso-teto inverter (IFPE) responde ao protocolo **COOLIX** (o da Midea, comum
+nos Carrier/Springer fabricados no Brasil). Ligar, desligar e mudar a temperatura funcionaram pela
+página, com o LED IR tirado de um controle de fita de LED, resistor de ~180 Ω direto no GPIO 4
+(sem transistor) e o LED apontado para o painel do ar, perto. O receptor do ar fica no painel oval
+no centro da frente. Para mais alcance, falta o circuito com o S9014.
+
+`proto <nome>` na serial escolhe o protocolo direto (ex.: `proto COOLIX`).
+
 ## Limites
 
 - O ESP não sabe se o ar ligou de verdade: o botão mostra o último comando enviado.
