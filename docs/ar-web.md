@@ -29,6 +29,15 @@ ninguém estiver na rede própria. Num lugar sem a rede de casa, `wifi esquecer`
 Com o ar desligado, mudar a temperatura só guarda o valor. Ele é enviado ao ligar, porque
 mandar o comando com o ar desligado poderia ligá-lo.
 
+## Descobrir o protocolo (na própria página)
+
+Card "Descobrir o protocolo": com o ar desligado e o LED apontado para o painel, "Procurar
+protocolo" manda "ligar" com um protocolo a cada 5 s (65 ao todo, cerca de 5,5 min). A ordem começa
+pelas marcas comuns no Brasil: CARRIER_AC64, MIDEA, COOLIX, GREE, LG, LG2, SAMSUNG_AC,
+WHIRLPOOL_AC, TCL112AC e ZH/LT-01. Quando o ar apitar ou ligar, "Funcionou!" salva o protocolo
+enviado por último. Se a reação vier atrasada, confirmar com Ligar/Desligar e, se preciso, escolher
+o anterior em Configurações. Pela serial: `procurar`, `parar`, `funcionou`.
+
 ## Configurações (na própria página)
 
 - **Protocolo:** começa em ZH/LT-01 (Elgin). Se o ar não responder, trocar e tentar ligar de novo.
@@ -43,7 +52,22 @@ mandar o comando com o ar desligado poderia ligá-lo.
 `on` | `off` | `t <16-30>` | `estado` | `pinos` (diagnóstico da fiação) |
 `wifi` (endereço atual ou motivo da falha) | `wifi <rede> <senha>` | `wifi esquecer` |
 `redes` (redes 2.4 GHz que o ESP enxerga) | `piscar` (LED IR por 5 s, para ver pela câmera do
-celular; também `POST /api/piscar`)
+celular; também `POST /api/piscar`) |
+`procurar` / `parar` / `funcionou` | `medir` (tensão no GPIO 4 com pull-up/pull-down: ~1 V = LED ligado certo até o GND; ~3 V = não passa
+corrente, LED invertido ou mau contato)
+
+## Receptor IR (GPIO 14) e auto-teste
+
+Receptor de 3 pernas (tipo VS1838B/TSOP): OUT no GPIO 14, GND no GND e VCC no 3V3 por um resistor
+de 1 kΩ (protege se a ordem das pernas estiver errada). Tudo que ele decodifica aparece na serial
+como `[RX] ...` (útil para ver o protocolo do controle original). `autoteste` (ou o botão
+"Testar LED" em Configurações) manda 3 vezes um código NEC conhecido pelo LED e confere se o
+receptor recebeu: OK = LED e receptor funcionam. `medir` também mede o GPIO 14: com o receptor
+alimentado a saída fica alta (> 1,5 V); perto de 0 V = receptor sem energia ou fora do GPIO 14.
+
+Em 03/12, nas duas ordens de pernas mais comuns (OUT-GND-VCC e GND-VCC-OUT), o GPIO 14 ficou em
+~128 mV: receptor sem sinal. Falta conferir a fiação (3V3 fica colado ao EN) e identificar o
+componente.
 
 ## Limites
 
@@ -54,5 +78,8 @@ celular; também `POST /api/piscar`)
 ## Situação da fiação em 03/12
 
 O comando `pinos` (que agora testa também o pino do IR) não achou nada ligado em nenhum GPIO;
-o GPIO 0 sempre aparece por causa do resistor do botão BOOT. Conferir GND comum entre o ESP e a
+o GPIO 0 sempre aparece por causa do resistor do botão BOOT.
+Com o circuito GPIO 4 → resistor → LED IR → GND montado, `medir` deu 3122 mV com pull-up e 128 mV
+com pull-down: não passa corrente pelo LED. Conferir a polaridade (perna longa no resistor, perna
+curta/lado chanfrado no GND) e se as pernas estão nas fileiras certas da protoboard. Conferir GND comum entre o ESP e a
 protoboard, o resistor de 1 kΩ na fileira da base (perna do meio) e em qual pino está o fio.
