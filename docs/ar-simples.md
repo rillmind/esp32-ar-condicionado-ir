@@ -27,13 +27,28 @@ No COOLIX as aletas são um botão de alternar: o comando delas só vai quando o
 
 O ESP32 manda "ligar" com metade dos candidatos (1 por segundo) e a página pergunta se o ar
 apitou. Apitou: o protocolo está nesse grupo; não apitou: está na outra metade. Repete até sobrar
-um. Com 65 protocolos: no máximo 7 rodadas e ~70 s de envios (contra ~5,5 min testando um por um).
-Se nenhum protocolo servir, a busca termina num candidato que não apitou: confirmar com Ligar.
+um. Com 65 protocolos: no máximo 8 rodadas (contra ~5,5 min testando um por um). Um candidato que
+sobrou por eliminação é testado sozinho antes de ser salvo; se nenhum apitar, a página avisa.
+Ao achar, o LED de aviso (GPIO 18) pisca 5 vezes.
+
+Se o ar apitar no meio de um grupo, "Apitou! Parar aqui" corta os candidatos para os protocolos
+enviados até aquele toque (um ou dois a mais por atraso não atrapalham) e a busca continua só neles.
+Se só um tinha sido enviado, é ele. "Cancelar" encerra a busca sem mudar nada.
+
+## Protocolos conhecidos
+
+Todo protocolo achado entra numa lista salva no ESP32 (começa com COOLIX). Na página, "Já
+funcionaram" mostra a lista: um toque usa o protocolo, sem buscar de novo; "Esquecer" tira o atual.
+A lista guarda protocolos, não aparelhos (vários ares podem usar o mesmo).
+
+## LED de aviso
+
+GPIO 18 → resistor de 1 kΩ → perna longa de um LED comum; perna curta no GND.
 
 ## Limites
 
 - O ESP32 não sabe se o ar ligou de verdade nem acompanha o controle original.
-- Só o protocolo fica salvo; temperatura, modo e o resto voltam ao padrão ao religar o ESP32.
+- Só o protocolo e a lista ficam salvos; temperatura, modo e o resto voltam ao padrão ao religar.
 - Alcance: com o LED direto no GPIO (resistor de 180 Ω) é de poucos centímetros. Para mais, usar o
   transistor S9014 com o LED no 5 V e um resistor menor (ex.: 47 Ω).
 
