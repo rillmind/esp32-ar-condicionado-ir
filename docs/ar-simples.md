@@ -29,7 +29,6 @@ O ESP32 manda "ligar" com metade dos candidatos (1 por segundo) e a página perg
 apitou. Apitou: o protocolo está nesse grupo; não apitou: está na outra metade. Repete até sobrar
 um. Com 65 protocolos: no máximo 8 rodadas (contra ~5,5 min testando um por um). Um candidato que
 sobrou por eliminação é testado sozinho antes de ser salvo; se nenhum apitar, a página avisa.
-Ao achar, o LED de aviso (GPIO 18) pisca 5 vezes.
 
 Se o ar apitar no meio de um grupo, "Apitou! Parar aqui" corta os candidatos para os protocolos
 enviados até aquele toque (um ou dois a mais por atraso não atrapalham) e a busca continua só neles.
@@ -43,6 +42,7 @@ A lista guarda protocolos, não aparelhos (vários ares podem usar o mesmo).
 
 ## LED de aviso
 
+Pisca uma vez a cada comando enviado pelo LED IR (botões, busca e sleep timer).
 GPIO 18 → resistor de 1 kΩ → perna longa de um LED comum; perna curta no GND.
 
 ## Limites

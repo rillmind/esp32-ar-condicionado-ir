@@ -154,11 +154,11 @@ section aside { display: none; }
 <div class="card" style="--i:0"><p class="tag">CÉREBRO</p><h3>ESP32</h3><p>Cria a rede Wi-Fi, mostra a página e gera o sinal do controle.</p></div>
 <div class="card" style="--i:1"><p class="tag">EMISSOR</p><h3>LED IR</h3><p>Tirado de um controle de fita de LED. Pisca 38 mil vezes por segundo.</p></div>
 <div class="card" style="--i:2"><p class="tag">PROTEÇÃO</p><h3>Resistores</h3><p>180 Ω no LED IR e 1 kΩ no LED de aviso: limitam a corrente.</p></div>
-<div class="card" style="--i:3"><p class="tag">AVISO</p><h3>LED comum</h3><p>Pisca 5 vezes quando a busca acha o protocolo.</p></div>
+<div class="card" style="--i:3"><p class="tag">AVISO</p><h3>LED comum</h3><p>Pisca uma vez a cada comando enviado ao ar.</p></div>
 </div>
 <p class="note">Ligações: <b>GPIO 4 → 180 Ω → LED IR → GND</b> e <b>GPIO 18 → 1 kΩ → LED de aviso → GND</b>. LED tem polaridade: a perna do lado chanfrado vai no GND.</p>
 <p class="footer">Parte 1 · Problema e hardware</p>
-<aside>Pessoa 1. São dois circuitos iguais: um pino do ESP32 acende um LED através de um resistor. O LED infravermelho (pino 4) manda os comandos ao ar; o LED comum (pino 18) só avisa quando a busca encontra o protocolo. Contar que o primeiro LED IR não funcionava e que usamos o LED de um controle de fita. Qualquer pino GND do ESP32 serve, porque são todos ligados por dentro.</aside>
+<aside>Pessoa 1. São dois circuitos iguais: um pino do ESP32 acende um LED através de um resistor. O LED infravermelho (pino 4) manda os comandos ao ar; o LED comum (pino 18) pisca uma vez a cada comando, mostrando que o sinal saiu. Contar que o primeiro LED IR não funcionava e que usamos o LED de um controle de fita. Qualquer pino GND do ESP32 serve, porque são todos ligados por dentro.</aside>
 </section>
 <section id="fluxo">
 <p class="eyebrow">PARTE 2 · COMO FUNCIONA</p>
