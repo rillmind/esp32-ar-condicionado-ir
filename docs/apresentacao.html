@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Controle de Ar por ESP32</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300..700&family=Inter:wght@400;600&display=swap">
+<style>
+:root {
+  --dark: #14213D;
+  --light: #F6F7F4;
+  --tint: #E8EEF6;
+  --accent: #1769E0;
+  --teal: #0E8A6E;
+  --soft: #4A5568;
+  --soft-dark: #BFD0E6;
+}
+body { font-family: 'Inter', Arial, sans-serif; color: var(--dark); }
+section {
+  padding: 128px 128px 160px;
+  background: var(--light);
+  box-sizing: border-box;
+  counter-increment: page;
+}
+section.dark { background: var(--dark); color: var(--light); }
+section.tinted { background: var(--tint); }
+h1, h2, h3 { font-family: 'Space Grotesk', Arial, sans-serif; margin: 0; }
+h1 { font-size: 112px; font-weight: 700; line-height: 1.05; }
+h2 { font-size: 72px; font-weight: 700; line-height: 1.1; color: var(--dark); }
+h3 { font-size: 44px; font-weight: 600; line-height: 1.15; }
+p { font-size: 32px; line-height: 1.4; margin: 0; color: var(--soft); }
+.eyebrow {
+  font-size: 24px; font-weight: 600; letter-spacing: 3px; color: var(--accent);
+  margin-bottom: 24px;
+}
+.dark .eyebrow { color: #7FB0FF; }
+.dark h1, .dark h2, .dark h3 { color: var(--light); }
+.dark p { color: var(--soft-dark); }
+.lead { font-size: 44px; line-height: 1.3; color: var(--dark); margin-top: 48px; width: 1500px; }
+.footer {
+  position: absolute; left: 128px; bottom: 64px; width: 1664px;
+  font-size: 24px; color: var(--soft);
+}
+.dark .footer { color: var(--soft-dark); }
+
+/* Capa */
+.cover-sub { font-size: 44px; color: var(--soft-dark); margin-top: 32px; }
+.team { display: flex; gap: 48px; margin-top: 120px; }
+.team p { font-size: 32px; color: var(--light); }
+.team .role { font-size: 24px; color: var(--soft-dark); }
+
+/* Cartoes */
+.cards { display: flex; gap: 32px; margin-top: 64px; }
+.card {
+  flex: 1; background: #FFFFFF; border: 2px solid #D9DEE7; border-radius: 20px;
+  padding: 40px; box-sizing: border-box;
+}
+.tinted .card { background: var(--light); }
+.card h3 { color: var(--dark); margin-bottom: 16px; }
+.card p { font-size: 28px; }
+.card .tag { font-size: 24px; font-weight: 600; color: var(--accent); margin-bottom: 12px; }
+
+/* Fluxo */
+.flow { display: flex; align-items: center; gap: 16px; margin-top: 96px; }
+.step {
+  flex: 1; background: #FFFFFF; border: 2px solid #D9DEE7; border-radius: 20px;
+  padding: 36px 28px; box-sizing: border-box; text-align: center;
+}
+.step x-icon { width: 72px; height: 72px; color: var(--accent); }
+.step h3 { margin-top: 16px; }
+.step p { font-size: 26px; margin-top: 8px; }
+.arrow { width: 64px; height: 32px; background: var(--accent); }
+.arrow-label { font-size: 24px; color: var(--soft); text-align: center; width: 140px; }
+.link { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.note { margin-top: 64px; font-size: 32px; color: var(--dark); }
+
+/* Tabela do codigo */
+.code-table { margin-top: 48px; font-size: 30px; color: var(--dark); width: 1664px; }
+.code-table th { text-align: left; color: var(--accent); }
+.mono { font-family: 'Courier New', monospace; }
+
+/* Numeros */
+.numbers { display: flex; gap: 32px; margin-top: 64px; }
+.number {
+  flex: 1; border-left: 6px solid var(--accent); padding-left: 32px; box-sizing: border-box;
+}
+.number .big { font-family: 'Space Grotesk', Arial, sans-serif; font-size: 120px; font-weight: 700; color: var(--dark); line-height: 1; }
+.number p { font-size: 28px; margin-top: 12px; }
+.number.good { border-left-color: var(--teal); }
+.steps-row { display: flex; gap: 24px; margin-top: 56px; }
+.mini {
+  flex: 1; background: #FFFFFF; border-radius: 16px; padding: 28px; box-sizing: border-box;
+  border: 2px solid #D9DEE7;
+}
+.mini .num { font-size: 24px; font-weight: 600; color: var(--accent); }
+.mini p { font-size: 26px; margin-top: 8px; color: var(--dark); }
+
+/* Resultado */
+.split { display: flex; gap: 48px; margin-top: 56px; }
+.col { flex: 1; }
+.col h3 { margin-bottom: 20px; }
+.col ul { margin: 0; padding-left: 36px; }
+.col li { font-size: 30px; line-height: 1.45; color: var(--soft); margin-bottom: 10px; }
+.dark .col li { color: var(--soft-dark); }
+.ok h3 { color: var(--teal); }
+.dark .ok h3 { color: #3FCF9E; }
+.dark .next h3 { color: #7FB0FF; }
+.next h3 { color: var(--accent); }
+
+@keyframes rise { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: translateY(0); } }
+.cards .card, .flow .step, .flow .link, .numbers .number, .steps-row .mini {
+  animation: rise 500ms ease-out both;
+  animation-delay: calc(var(--i, 0) * 120ms);
+}
+
+html, body { margin: 0; height: 100%; background: #0B1220; overflow: hidden; }
+#palco { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 0 0; }
+#palco > section { position: absolute; inset: 0; width: 1920px; height: 1080px; display: none; overflow: hidden; }
+#palco > section.ativo { display: block; }
+section aside { display: none; }
+.icon { font-size: 64px; margin: 0; color: inherit; }
+.arrow-txt { font-size: 56px; color: var(--accent); margin: 0; }
+.page { position: absolute; right: 128px; bottom: 64px; font-size: 24px; color: var(--soft); }
+.dark .page { color: var(--soft-dark); }
+#notas { position: fixed; left: 0; right: 0; bottom: 0; max-height: 35%; overflow: auto; display: none;
+  background: #FFFDF0; color: #14213D; font: 18px/1.5 Inter, Arial, sans-serif; padding: 16px 24px; box-shadow: 0 -4px 16px #0006; }
+#ajuda { position: fixed; right: 12px; top: 8px; font: 14px Inter, Arial, sans-serif; color: #9AA6B5; }
+</style></head><body>
+<div id="palco">
+<section id="cover" class="dark" data-transition="fade">
+<p class="eyebrow">SISTEMAS EMBARCADOS · IFPE GARANHUNS</p>
+<h1>Controle de ar-condicionado pelo celular</h1>
+<p class="cover-sub">ESP32 + LED infravermelho + página web</p>
+<div class="team">
+<div><p>Gustavo de Lima Souza</p><p class="role">Parte 1 · Problema e hardware</p></div>
+<div><p>Raul Lopes</p><p class="role">Parte 2 · Software</p></div>
+<div><p>Jefferson Tenório</p><p class="role">Parte 3 · Busca e resultado</p></div>
+</div>
+<aside>Abertura (Pessoa 1): apresentar o grupo e o tema em uma frase — “fizemos o ESP32 virar um controle remoto de ar-condicionado, comandado pelo celular”. A divisão de quem fala cada parte pode ser trocada entre vocês.</aside>
+</section>
+<section id="problema">
+<p class="eyebrow">PARTE 1 · O PROBLEMA</p>
+<h2>O ar-condicionado só obedece ao controle remoto</h2>
+<p class="lead">A ideia: fazer o ESP32 <b>imitar o controle</b>. O celular manda a ordem pelo Wi-Fi e o ESP32 repassa ao ar pelo infravermelho, sem abrir nem modificar o aparelho.</p>
+<div class="cards">
+<div class="card" style="--i:0"><p class="tag">ANTES</p><h3>Controle remoto</h3><p>Precisa estar na mão e apontado para o ar.</p></div>
+<div class="card" style="--i:1"><p class="tag">DEPOIS</p><h3>Celular</h3><p>Liga, desliga e ajusta o ar por uma página web.</p></div>
+</div>
+<p class="footer">Parte 1 · Problema e hardware</p>
+<aside>Pessoa 1. Explicar o problema: um ar comum não tem Wi-Fi, só entende o controle remoto. A solução é não mexer no ar: o ESP32 fala a mesma “língua” do controle (luz infravermelha) e recebe as ordens do celular pelo Wi-Fi.</aside>
+</section>
+<section id="hardware" class="tinted">
+<p class="eyebrow">PARTE 1 · O HARDWARE</p>
+<h2>Poucas peças, montadas na protoboard</h2>
+<div class="cards">
+<div class="card" style="--i:0"><p class="tag">CÉREBRO</p><h3>ESP32</h3><p>Cria a rede Wi-Fi, mostra a página e gera o sinal do controle.</p></div>
+<div class="card" style="--i:1"><p class="tag">EMISSOR</p><h3>LED IR</h3><p>Tirado de um controle de fita de LED. Pisca 38 mil vezes por segundo.</p></div>
+<div class="card" style="--i:2"><p class="tag">PROTEÇÃO</p><h3>Resistores</h3><p>180 Ω no LED IR e 1 kΩ no LED de aviso: limitam a corrente.</p></div>
+<div class="card" style="--i:3"><p class="tag">AVISO</p><h3>LED comum</h3><p>Pisca uma vez a cada comando enviado ao ar.</p></div>
+</div>
+<p class="note">Ligações: <b>GPIO 4 → 180 Ω → LED IR → GND</b> e <b>GPIO 18 → 1 kΩ → LED de aviso → GND</b>. LED tem polaridade: a perna do lado chanfrado vai no GND.</p>
+<p class="footer">Parte 1 · Problema e hardware</p>
+<aside>Pessoa 1. São dois circuitos iguais: um pino do ESP32 acende um LED através de um resistor. O LED infravermelho (pino 4) manda os comandos ao ar; o LED comum (pino 18) pisca uma vez a cada comando, mostrando que o sinal saiu. Contar que o primeiro LED IR não funcionava e que usamos o LED de um controle de fita. Qualquer pino GND do ESP32 serve, porque são todos ligados por dentro.</aside>
+</section>
+<section id="fluxo">
+<p class="eyebrow">PARTE 2 · COMO FUNCIONA</p>
+<h2>Do toque no celular ao bip do ar</h2>
+<div class="flow">
+<div class="step" style="--i:0"><p class="icon">📱</p><h3>Celular</h3><p>Abre 192.168.4.1 e toca num botão</p></div>
+<div class="link" style="--i:1"><p class="arrow-txt">➜</p><p class="arrow-label">Wi-Fi</p></div>
+<div class="step" style="--i:2"><p class="icon">⚙️</p><h3>ESP32</h3><p>Muda a variável e monta o comando</p></div>
+<div class="link" style="--i:3"><p class="arrow-txt">➜</p><p class="arrow-label">GPIO 4</p></div>
+<div class="step" style="--i:4"><p class="icon">💡</p><h3>LED IR</h3><p>Envia o sinal do protocolo</p></div>
+<div class="link" style="--i:5"><p class="arrow-txt">➜</p><p class="arrow-label">luz IR</p></div>
+<div class="step" style="--i:6"><p class="icon">✅</p><h3>Ar</h3><p>Apita e obedece</p></div>
+</div>
+<p class="note">Cada botão da página é só um link (<span class="mono">/ligar</span>, <span class="mono">/mais</span>, <span class="mono">/modo?v=1</span>). Sem internet: o ESP32 cria a própria rede.</p>
+<p class="footer">Parte 2 · Software</p>
+<aside>Pessoa 2. Seguir as setas: o celular se conecta na rede “ArCondicionado” criada pelo ESP32, abre a página e toca num botão. Cada botão abre um endereço; o ESP32 lê esse endereço, muda a variável (ligado, temperatura…) e manda o comando pelo LED.</aside>
+</section>
+<section id="codigo" class="tinted">
+<p class="eyebrow">PARTE 2 · O CÓDIGO</p>
+<h2>Um arquivo, organizado pelos itens A a F</h2>
+<table class="code-table">
+<tr><th style="width:8%">Item</th><th style="width:30%">No código</th><th style="width:62%">O que faz</th></tr>
+<tr><td>A</td><td>PINO_LED_IR = 4</td><td>Diz em qual pino está o LED infravermelho</td></tr>
+<tr><td>B</td><td>setup()</td><td>Cria a rede Wi-Fi e liga cada endereço a uma função</td></tr>
+<tr><td>C</td><td>ligado, temperatura, modo…</td><td>Guardam o estado que o ar deve ter</td></tr>
+<tr><td>D</td><td>configurarRotas()</td><td>Lê o botão tocado na página (/ligar, /mais…)</td></tr>
+<tr><td>E</td><td>if (…)</td><td>Limites de 16–30 °C e só enviar com o ar ligado</td></tr>
+<tr><td>F</td><td>enviarComando()</td><td>Monta o comando e manda pelo LED IR</td></tr>
+</table>
+<p class="footer">Parte 2 · Software · biblioteca IRremoteESP8266 transforma o estado no sinal</p>
+<aside>Pessoa 2. O arquivo é firmware/ar_simples/ar_simples.cpp. Ponto-chave: enviarComando() não monta os pulsos na mão; ela preenche “ligado, modo, temperatura, ventilador” e a biblioteca IRremoteESP8266 converte para o sinal do protocolo. Condicional importante: com o ar desligado, mudar a temperatura só guarda o valor, porque mandar o comando ligaria o ar.</aside>
+</section>
+<section id="busca">
+<p class="eyebrow">PARTE 3 · BUSCA DE PROTOCOLO</p>
+<h2>Cada marca fala uma “língua”: busca por grupos</h2>
+<div class="steps-row">
+<div class="mini" style="--i:0"><p class="num">1</p><p>Manda “ligar” com metade dos protocolos</p></div>
+<div class="mini" style="--i:1"><p class="num">2</p><p>Pergunta: o ar apitou?</p></div>
+<div class="mini" style="--i:2"><p class="num">3</p><p>Sim: fica com essa metade. Não: fica com a outra</p></div>
+<div class="mini" style="--i:3"><p class="num">4</p><p>Repete até sobrar um</p></div>
+</div>
+<div class="numbers">
+<div class="number" style="--i:4"><p class="big">65</p><p>protocolos de ar que a biblioteca conhece</p></div>
+<div class="number good" style="--i:5"><p class="big">8</p><p>rodadas, no máximo, já confirmando o protocolo achado</p></div>
+<div class="number good" style="--i:6"><p class="big">~70 s</p><p>de envios, contra ~5,5 min testando um por um</p></div>
+</div>
+<p class="footer">Parte 3 · Busca e resultado</p>
+<aside>Pessoa 3. Sem saber o protocolo, o ESP32 testa por eliminação: é a mesma ideia da busca binária. Cada resposta corta os candidatos pela metade, então 65 viram 33, 17, 9, 5, 3, 2, 1. O ar “avisa” com o bip quando recebe um comando que entende. Se o último candidato sobrou por eliminação, ele é testado sozinho antes de ser salvo. Protocolos que já funcionaram ficam numa lista na página, sem precisar buscar de novo.</aside>
+</section>
+<section id="resultado" class="dark">
+<p class="eyebrow">PARTE 3 · RESULTADO</p>
+<h2>Funcionou no Carrier do IFPE (protocolo COOLIX)</h2>
+<div class="split">
+<div class="col ok"><h3>Pelo celular</h3><ul><li>Ligar e desligar</li><li>Temperatura de 16 a 30 °C</li><li>Modo, ventilador e aletas</li><li>Sleep timer (30 min a 2 h)</li><li>Lista dos protocolos que já funcionaram</li></ul></div>
+<div class="col next"><h3>Limites e próximos passos</h3><ul><li>Alcance curto (LED a poucos cm do ar)</li><li>Transistor + resistor de 47 Ω: 1–3 m</li><li>O ESP32 não sabe se o ar ligou de fato</li><li>Modo “aprender” com receptor IR</li></ul></div>
+</div>
+<p class="footer">Parte 3 · Busca e resultado · demonstração ao vivo em seguida</p>
+<aside>Pessoa 3. Mostrar o resultado e, se possível, fazer a demonstração: conectar o celular na rede ArCondicionado, abrir 192.168.4.1 e ligar o ar com o LED perto do painel. Explicar que o problema que mais atrapalhou foi a distância: com o LED direto no pino a corrente é pequena; o transistor S9014 com um resistor menor resolve sem mudar o código.</aside>
+</section>
+
+</div>
+<div id="notas"></div>
+<div id="ajuda">← → passa os slides · N mostra as notas · F tela cheia</div>
+<script>
+const slides = [...document.querySelectorAll("#palco > section")];
+let atual = 0;
+slides.forEach((s, i) => s.insertAdjacentHTML("beforeend", '<p class="page">' + (i + 1) + " / " + slides.length + "</p>"));
+function mostrar(i) {
+  atual = Math.max(0, Math.min(slides.length - 1, i));
+  slides.forEach((s, j) => s.classList.toggle("ativo", j === atual));
+  const nota = slides[atual].querySelector("aside");
+  document.getElementById("notas").textContent = nota ? nota.textContent : "";
+  location.hash = atual + 1;
+}
+function ajustar() {
+  const escala = Math.min(innerWidth / 1920, innerHeight / 1080);
+  const palco = document.getElementById("palco");
+  palco.style.transform = "scale(" + escala + ")";
+  palco.style.left = (innerWidth - 1920 * escala) / 2 + "px";
+  palco.style.top = (innerHeight - 1080 * escala) / 2 + "px";
+}
+addEventListener("resize", ajustar);
+addEventListener("keydown", (e) => {
+  if (["ArrowRight", "PageDown", " ", "Enter"].includes(e.key)) mostrar(atual + 1);
+  else if (["ArrowLeft", "PageUp", "Backspace"].includes(e.key)) mostrar(atual - 1);
+  else if (e.key === "n" || e.key === "N") { const n = document.getElementById("notas"); n.style.display = n.style.display === "block" ? "none" : "block"; }
+  else if (e.key === "f" || e.key === "F") document.documentElement.requestFullscreen?.();
+});
+addEventListener("click", (e) => mostrar(atual + (e.clientX > innerWidth / 3 ? 1 : -1)));
+ajustar();
+mostrar((parseInt(location.hash.slice(1)) || 1) - 1);
+</script></body></html>
