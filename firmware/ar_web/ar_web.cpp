@@ -246,6 +246,7 @@ void sendAcState() { sendProtocol(settings.protocol, power, currentOptions()); }
 
 bool isValidProtocol(int protocol);
 String selfTest();
+uint32_t offTimerLeftS();
 
 // ---------- procurar protocolo ----------
 // Manda "ligar" com um protocolo por vez. Primeiro os de marcas comuns no Brasil
@@ -342,6 +343,7 @@ String stateJson() {
   json += ",\"wifiConnected\":" + String(WiFi.status() == WL_CONNECTED ? "true" : "false");
   json += ",\"stationIp\":\"" + WiFi.localIP().toString() + "\"";
   json += ",\"apSsid\":\"" + jsonEscape(WiFi.softAPSSID()) + "\"";
+ json += ",\"offTimerLeft\":" + String(offTimerLeftS());
   json += ",\"scanning\":" + String(scanning ? "true" : "false");
   json += ",\"scanPos\":" + String(scanPos + 1);
   json += ",\"scanTotal\":" + String(scanOrder.size());
@@ -402,6 +404,43 @@ void handleAc() {
   // Com o ar desligado, so guarda os ajustes (enviar poderia ligar o ar)
   if (server.hasArg("power") || power)
     sendAcState();
+  replyState();
+}
+
+// ---------- timer ----------
+// "Desligar em N minutos": conta pelo millis(), entao funciona sem relogio.
+uint32_t offTimerEnd = 0; // 0 = sem timer
+
+uint32_t offTimerLeftS() {
+  if (!offTimerEnd)
+    return 0;
+  const int32_t left = (int32_t)(offTimerEnd - millis());
+  return left > 0 ? left / 1000 : 0;
+}
+
+void setOffTimer(uint32_t minutes) {
+  offTimerEnd = minutes ? millis() + minutes * 60000UL : 0;
+  if (!offTimerEnd) // millis() == 0 so no boot; evita confundir com "sem timer"
+    offTimerEnd = minutes ? 1 : 0;
+  Serial.printf("[TIMER] %s\n", minutes ? ("desliga em " + String(minutes) + " min").c_str()
+                                          : "cancelado");
+}
+
+void updateTimer() {
+  if (!offTimerEnd || (int32_t)(millis() - offTimerEnd) < 0)
+    return;
+  offTimerEnd = 0;
+  Serial.println("[TIMER] tempo esgotado, desligando");
+  power = false;
+  sendAcState();
+}
+
+// POST /api/timer  minutos=N (0 cancela)
+void handleTimer() {
+  const int minutes = server.arg("minutos").toInt();
+  if (minutes < 0 || minutes > 24 * 60)
+    return replyError("minutos fora de 0-1440");
+  setOffTimer(minutes);
   replyState();
 }
 
@@ -479,6 +518,7 @@ void setupServer() {
   server.on("/api/ar", HTTP_POST, handleAc);
   server.on("/api/config", HTTP_POST, handleConfig);
   server.on("/api/procurar", HTTP_POST, handleScan);
+  server.on("/api/timer", HTTP_POST, handleTimer);
   server.on("/api/autoteste", HTTP_POST, [] {
     const String result = selfTest();
     server.send(200, "application/json", "{\"result\":\"" + jsonEscape(result) + "\"}");
@@ -713,7 +753,8 @@ String selfTest() {
 // ---------- serial (para teste sem celular) ----------
 constexpr char HELP[] = "Comandos: on | off | t <16-30> | estado | pinos | "
                         "wifi [<rede> <senha> | esquecer] | redes | piscar | medir | "
-                        "procurar | parar | funcionou | autoteste | proto <nome>";
+                        "procurar | parar | funcionou | autoteste | proto <nome> | "
+                        "timer <min>";
 
 void handleSerial() {
   if (!Serial.available())
@@ -764,6 +805,8 @@ void handleSerial() {
       saveSettings();
       Serial.printf("[AR] protocolo: %s\n", protocolName(protocol).c_str());
     }
+  } else if (cmd.startsWith("timer ")) {
+    setOffTimer(constrain(cmd.substring(6).toInt(), 0, 24 * 60));
   } else if (cmd == "autoteste") {
     selfTest();
   } else if (cmd == "funcionou") {
@@ -807,5 +850,6 @@ void loop() {
   handleSerial();
   updateAp();
   updateScan();
+  updateTimer();
   readReceiver();
 }

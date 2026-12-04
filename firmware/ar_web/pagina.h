@@ -83,6 +83,9 @@ h2 { font-size: 1rem; margin: 0 0 8px; }
     <div class="chips" id="fans"></div>
     <label>Aletas</label>
     <div class="chips" id="swings"></div>
+    <label>Desligar automaticamente</label>
+    <div class="chips" id="timers"></div>
+    <div id="timerInfo" class="info"></div>
     <div id="status" class="status"></div>
   </section>
 
@@ -147,6 +150,12 @@ async function api(path, data) {
 const MODES = [[1, "Frio"], [0, "Auto"], [3, "Seco"], [4, "Ventilar"], [2, "Quente"]];
 const FANS = [[0, "Auto"], [2, "Baixo"], [3, "Médio"], [4, "Alto"]];
 const SWINGS = [[0, "Paradas"], [1, "Movendo"]];
+const TIMERS = [[30, "30 min"], [60, "1 h"], [120, "2 h"], [240, "4 h"], [0, "Cancelar"]];
+
+function formatLeft(seconds) {
+  const h = Math.floor(seconds / 3600), m = Math.floor(seconds % 3600 / 60), sec = seconds % 60;
+  return (h ? h + " h " : "") + (h || m ? m + " min " : "") + (h ? "" : sec + " s");
+}
 
 function chips(id, options, key) {
   $(id).innerHTML = options.map(([value, text]) =>
@@ -169,6 +178,8 @@ function render(s) {
   markChips("modes", s.mode);
   markChips("fans", s.fan);
   markChips("swings", s.swing ? 1 : 0);
+  $("timerInfo").textContent = s.offTimerLeft
+    ? "Desliga em " + formatLeft(s.offTimerLeft) : "Sem timer";
   $("power").textContent = s.power ? "Ligado — toque para desligar" : "Desligado — toque para ligar";
   $("power").classList.toggle("on", s.power);
   $("temp").textContent = s.temperature;
@@ -250,6 +261,16 @@ async function start() {
   chips("modes", MODES, "mode");
   chips("fans", FANS, "fan");
   chips("swings", SWINGS, "swing");
+  $("timers").innerHTML = TIMERS.map(([minutes, text]) =>
+    '<button class="chip" data-value="' + minutes + '">' + text + "</button>").join("");
+  for (const button of $("timers").children) {
+    button.onclick = async () => {
+      try {
+        render(await api("/api/timer", { minutos: button.dataset.value }));
+        showStatus(button.dataset.value === "0" ? "Timer cancelado" : "Timer: " + button.textContent, false);
+      } catch (error) { showStatus("Falhou: " + error.message, true); }
+    };
+  }
   $("pin").innerHTML = '<option value="-1">Automático</option>' +
     PINS.map((p) => '<option value="' + p + '">GPIO ' + p + "</option>").join("");
   try {
